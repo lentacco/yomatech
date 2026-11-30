@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Yomatech Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#f1f5f8;color:#1d2733;font:400 16px/1.5 "Nunito Sans",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}:focus-visible{outline:3px solid #4a6277;outline-offset:2px}
+header{background:#1d2b38;color:#fff;position:sticky;top:0;z-index:5}
+.bar{max-width:1000px;margin:auto;padding:12px 20px;display:flex;gap:16px;align-items:center}
+.bar b{margin-right:auto;font-size:19px;font-weight:800}.bar a{color:#fff}
+.bar button{background:none;border:1px solid #ffffff80;border-radius:6px;padding:6px 14px;cursor:pointer}
+.tabs{max-width:1000px;margin:auto;padding:0 12px;display:flex;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;color:#cfe0ee;padding:10px 14px;font-weight:700;cursor:pointer;white-space:nowrap}
+.tabs button[aria-current=true]{color:#fff;border-color:#ffd21f}
+main{max-width:1000px;margin:auto;padding:24px 20px 110px}h1{font-size:26px;margin:0 0 16px}h2{font-size:20px;margin:0}
+.box{background:#fff;border:1px solid #d5dbe1;border-radius:10px;padding:20px;margin-bottom:16px;display:grid;gap:14px}
+label{display:grid;gap:4px;font-weight:700;font-size:15px}label.ck{display:flex;align-items:center;gap:8px}label.ck input{width:18px;height:18px}
+input:not([type=checkbox]),select,textarea{width:100%;border:1px solid #9aa8b5;border-radius:6px;padding:9px 11px;background:#fff;font-weight:400}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1;min-width:140px}
+.b{background:#e6ecf1;border:0;border-radius:6px;padding:9px 16px;font-weight:700;cursor:pointer}.b.y{background:#ffd21f}.b.r{background:#fbe3e1;color:#a61b1b}.b:disabled{opacity:.5;cursor:default}
+.mute{color:#5b6875;font-size:14px;margin:0}
+.pics{display:flex;flex-wrap:wrap;gap:12px}.pic{width:150px;display:grid;gap:6px}.pic img,.pic video,.th{width:100%;aspect-ratio:4/3;object-fit:contain;background:#e6ecf1;border-radius:6px}
+.th{width:84px;flex:none}.pic .row{gap:4px;flex-wrap:nowrap}.pic .b{padding:4px 9px;flex:1}
+#note{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1d2b38;color:#fff;padding:12px 20px;border-radius:8px;max-width:92vw;z-index:9}#note.err{background:#a61b1b}#note:empty{display:none}
+.login{max-width:400px;margin:10vh auto}.q b{font-size:17px}.pre{white-space:pre-wrap;margin:0;overflow-wrap:anywhere}.q.new{border-left:5px solid #ffd21f}
+@media(max-width:600px){.two{grid-template-columns:1fr}.q select{width:auto}}
+.q select{width:auto}
+</style></head><body>
+<header id="top" hidden><div class="bar"><b>Yomatech Admin</b><a href="index.html" target="_blank" rel="noopener">View site</a><button id="out">Log out</button></div><nav class="tabs" id="tabs" aria-label="Admin sections"></nav></header>
+<main id="m"></main><div id="note" role="status"></div>
+<script src="config.js"></script>
+<script src="admin.js"></script>
+</body></html>
