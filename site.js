@@ -1,4 +1,4 @@
-// Loads content saved in the admin page and runs the "View equipment" gallery.
+// Loads content saved in the admin page and runs the For Rent / For Sale tabs and the View gallery.
 // If Supabase is not set up or unreachable, the content built into index.html stays.
 (() => {
   const cfg = window.YOMA || {}, on = !!(cfg.url && cfg.key), base = (cfg.url || '').replace(/\/+$/, '');
@@ -9,12 +9,12 @@
 
   /* ---------- gallery ---------- */
   const main = el('img', { className: 'gmain' }), count = el('span', { className: 'gcount' });
-  const title = el('h2', { id: 'gtitle' }), desc = el('p', { className: 'gdesc' }), thumbs = el('div', { className: 'gthumbs' });
+  const title = el('h2', { id: 'gtitle' }), desc = el('p', { className: 'gdesc' }), thumbs = el('div', { className: 'gthumbs' }), none = el('p', { className: 'gnote', textContent: 'Real photos are coming soon. Contact us and we will send you some.' });
   const prev = el('button', { type: 'button', className: 'gnav gprev', textContent: '‹' }), next = el('button', { type: 'button', className: 'gnav gnext', textContent: '›' });
   const shut = el('button', { type: 'button', className: 'gclose', textContent: '×' }), ask = el('a', { className: 'btn', href: '#quote' });
   prev.setAttribute('aria-label', 'Previous photo'); next.setAttribute('aria-label', 'Next photo'); shut.setAttribute('aria-label', 'Close');
   count.setAttribute('aria-live', 'polite');
-  const box = el('dialog', { className: 'gal' }, el('div', { className: 'ghead' }, title, shut), el('div', { className: 'gstage' }, main, prev, next, count), thumbs, desc, ask);
+  const box = el('dialog', { className: 'gal' }, el('div', { className: 'ghead' }, title, shut), el('div', { className: 'gstage' }, main, prev, next, count), none, thumbs, desc, ask);
   box.setAttribute('aria-labelledby', 'gtitle');
   document.body.append(box);
   let pics = [], at = 0, item = {};
@@ -27,7 +27,7 @@
   const open = it => {
     item = it; pics = it.pics; title.textContent = it.name; desc.textContent = it.description || ''; desc.hidden = !it.description;
     ask.textContent = it.sold ? 'Ask about similar equipment' : 'Ask about this machine';
-    main.parentNode.hidden = !pics.length;
+    main.parentNode.hidden = !pics.length; none.hidden = !!pics.length;
     thumbs.replaceChildren(...(pics.length > 1 ? pics : []).map((u, i) => {
       const b = el('button', { type: 'button', onclick: () => go(i) }, el('img', { src: u, alt: '', loading: 'lazy' }));
       b.setAttribute('aria-label', `Show photo ${i + 1}`); return b;
@@ -36,18 +36,37 @@
     if (pics.length) go(0);
     box.showModal();
   };
+  // Photos exist on the page only while the gallery is open.
+  box.addEventListener('close', () => { main.removeAttribute('src'); main.alt = ''; thumbs.replaceChildren(); });
+  let sx = null, sy = 0;
+  main.draggable = false;
+  main.parentNode.addEventListener('touchstart', e => { sx = e.touches.length === 1 ? e.touches[0].clientX : null; sy = e.touches[0].clientY; }, { passive: true });
+  main.parentNode.addEventListener('touchcancel', () => { sx = null; });
+  main.parentNode.addEventListener('touchend', e => {
+    if (sx === null || pics.length < 2) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3 && !(window.visualViewport && visualViewport.scale > 1.05)) go(at + (dx < 0 ? 1 : -1));
+  });
   prev.onclick = () => go(at - 1); next.onclick = () => go(at + 1); shut.onclick = () => box.close();
   box.onclick = e => { if (e.target === box) box.close(); };
   box.onkeydown = e => { if (pics.length > 1) { if (e.key === 'ArrowLeft') go(at - 1); if (e.key === 'ArrowRight') go(at + 1); } };
   const pick = n => { const s = $('#eq'); if ([...s.options].some(o => o.value === n)) s.value = n; };
   ask.onclick = () => { box.close(); pick(item.sold ? 'Not sure yet' : item.name); };
-  const viewBtn = it => el('button', { type: 'button', className: 'view', textContent: 'View equipment', onclick: () => open(it) });
+  const viewBtn = it => { const b = el('button', { type: 'button', className: 'view', textContent: 'View', onclick: () => open(it) }); b.setAttribute('aria-label', `View photos of ${it.name}`); return b; };
 
   // Cards built into the page
   document.querySelectorAll('#equipment .card').forEach(c => {
-    const img = c.querySelector('.shot');
-    if (img && /for sale/i.test(c.querySelector('.p').textContent)) c.append(viewBtn({ name: c.querySelector('h3').textContent, pics: [img.src] }));
+    if (c.querySelector('.shot')) c.append(viewBtn({ name: c.querySelector('h3').textContent, pics: [] }));
   });
+
+  /* ---------- For Rent / For Sale tabs ---------- */
+  const tabs = [...document.querySelectorAll('.etabs a')];
+  const tab = id => tabs.forEach(a => { const me = a.hash === '#' + id; a.setAttribute('aria-selected', me); $(a.hash).hidden = !me; });
+  const fromHash = () => { const id = location.hash.slice(1); if (id !== 'rent' && id !== 'sale') return false; tab(id); return true; };
+  // Show the panel before the browser scrolls to it.
+  document.querySelectorAll('a[href="#rent"],a[href="#sale"]').forEach(a => a.addEventListener('click', () => tab(a.hash.slice(1))));
+  addEventListener('hashchange', () => { if (fromHash()) $(location.hash).scrollIntoView(); });
+  if (fromHash()) $(location.hash).scrollIntoView(); else tab('rent');
 
   /* ---------- quote requests ---------- */
   const form = $('#f');
@@ -104,22 +123,19 @@
     }));
   }
   function equipment(rows) {
-    const grid = $('#equipment .cards'), last = grid.lastElementChild;
-    const cards = rows.map(r => {
-      const photos = [r.cover, ...(Array.isArray(r.photos) ? r.photos : [])].filter(web);
-      const card = el('article', { className: 'card' }, el('h3', { textContent: r.name }));
-      const shot = el('div', { className: 'shotbox' });
-      if (photos[0]) shot.append(el('img', { className: 'shot', src: photos[0], alt: r.name, loading: 'lazy' }));
-      if (r.sold) shot.append(badge());
-      const kind = { rent: 'For rent', sale: 'For sale', both: 'For rent or sale' }[r.mode];
-      const p = el('div', { className: 'p' });
-      if (r.sold) p.append('Sold');
-      else p.append(kind + ' · ', el('a', { href: '#quote', textContent: r.price || (r.mode === 'rent' ? 'Rates on request' : 'Price on request'), onclick: () => pick(r.name) }));
-      card.append(shot, p);
-      if (r.mode !== 'rent') card.append(viewBtn({ name: r.name, description: r.description, sold: r.sold, pics: photos }));
+    const make = (r, kind) => {
+      const card = el('article', { className: 'card' }, el('h3', { textContent: r.name })), shot = el('div', { className: 'shotbox' }), p = el('div', { className: 'p' });
+      if (web(r.cover)) shot.append(el('img', { className: 'shot', src: r.cover, alt: r.name, loading: 'lazy' }));
+      if (r.sold) { shot.append(badge()); p.append(r.price || 'Sold'); }
+      else p.append(el('a', { href: '#quote', textContent: r.price || (kind === 'rent' ? 'Rates on request' : 'Price on request'), onclick: () => pick(r.name) }));
+      card.append(shot, el('div', { className: 'loc', textContent: r.location || 'Location on request' }), p,
+        viewBtn({ name: r.name, description: r.description, sold: r.sold, pics: (Array.isArray(r.photos) ? r.photos : []).filter(web) }));
       return card;
-    });
-    grid.replaceChildren(...cards, last);
+    };
+    for (const kind of ['rent', 'sale']) {
+      const grid = $('#' + kind + ' .cards');
+      grid.replaceChildren(...rows.filter(r => r.mode === kind || r.mode === 'both').map(r => make(r, kind)), grid.lastElementChild);
+    }
     $('#eq').replaceChildren(...rows.filter(r => !r.sold).map(r => new Option(r.name)), new Option('Not sure yet'));
   }
   if (on) (async () => {

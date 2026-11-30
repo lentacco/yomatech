@@ -29,7 +29,12 @@
     const raw = body instanceof Blob;
     const r = await fetch(base + path, { method, body: body === undefined ? undefined : raw ? body : JSON.stringify(body), headers: { apikey: cfg.key, Authorization: 'Bearer ' + await token(), 'Content-Type': raw ? body.type : 'application/json', ...headers } });
     const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
-    if (!r.ok) throw new Error((j && (j.message || j.msg)) || `Request failed (${r.status})`);
+    if (!r.ok) {
+      const why = (j && (j.message || j.msg)) || `Request failed (${r.status})`;
+      if (/location/i.test(why) && /column/i.test(why)) throw new Error('The location field is not in Supabase yet. Run setup/update-1.sql in the SQL Editor, then press Save again.');
+      if (/bucket not found/i.test(why)) throw new Error('The photo storage is missing. Run setup/update-1.sql in the Supabase SQL Editor.');
+      throw new Error(why);
+    }
     return j;
   }
   const rest = (p, method, body) => call('/rest/v1/' + p, method, body, method && method !== 'GET' ? { Prefer: 'return=representation' } : {});
@@ -61,14 +66,15 @@
 
   /* ---------- form pieces ---------- */
   const touch = () => { dirty = true; };
+  let fresh = []; // uploaded but not saved yet
   const field = (o, k, text, type = 'text') => { const i = el(type === 'area' ? 'textarea' : 'input', type === 'area' ? { rows: 3 } : { type }); i.value = o[k] || ''; i.oninput = () => { o[k] = i.value; touch(); }; return el('label', {}, text, i); };
   const check = (o, k, text) => { const i = el('input', { type: 'checkbox', checked: !!o[k] }); i.onchange = () => { o[k] = i.checked; touch(); }; return el('label', { className: 'ck' }, i, text); };
   const pickFile = (text, done, { multiple = false, video = false } = {}) => {
     const i = el('input', { type: 'file', multiple, accept: 'image/*' + (video ? ',video/mp4' : ''), hidden: true });
     const b = btn(text, () => i.click());
     i.onchange = () => run(async () => {
-      const fs = [...i.files]; let bad = '';
-      for (let n = 0; n < fs.length; n++) { note(`Uploading ${n + 1} of ${fs.length}…`); try { const u = await upload(fs[n]); touch(); done(u); } catch (e) { bad = e.message; } }
+      const fs = [...i.files], mine = turn; let bad = '';
+      for (let n = 0; n < fs.length; n++) { note(`Uploading ${n + 1} of ${fs.length}…`); try { const u = await upload(fs[n]); if (mine !== turn) { await tidy([u], null); return; } fresh.push(u); touch(); done(u); } catch (e) { bad = e.message; } }
       i.value = ''; if (bad) note(bad, true); else note('Uploaded. Press Save to publish.');
     }, b);
     return el('span', {}, b, i);
@@ -88,7 +94,7 @@
     draw(); return el('div', {}, w, el('p', {}, pickFile('Add photos', u => { list.push(make(u)); draw(); }, { multiple: true })));
   };
   async function saveSettings(data) {
-    const before = settings;
+    const before = [settings, fresh]; fresh = [];
     await write('settings?id=eq.1', 'PATCH', { data });
     settings = structuredClone(data); dirty = false; note('Saved. The website is updated.');
     await tidy(before, settings);
@@ -115,28 +121,30 @@
     async Equipment() {
       const rows = await rest('equipment?select=*&order=sort,id');
       const edit = r => {
-        const before = r.id ? structuredClone(r) : null, sel = el('select', {}, new Option('For sale', 'sale'), new Option('For rent', 'rent'), new Option('For rent or sale', 'both')); sel.value = r.mode; sel.onchange = () => { r.mode = sel.value; touch(); };
-        m.replaceChildren(el('h1', {}, r.id ? 'Edit equipment' : 'Add equipment'), el('div', { className: 'box' }, field(r, 'name', 'Name'),
-          el('div', { className: 'two' }, el('label', {}, 'Offer', sel), field(r, 'price', 'Price (leave empty for "on request")')), field(r, 'description', 'Description shown under View equipment', 'area'),
-          single(r, 'cover', 'Main photo on the card'), el('div', {}, el('h2', {}, 'View equipment photos'), el('p', { className: 'mute' }, 'Customers see these when they click View equipment on machines for sale.'), many(r.photos, x => x, u => u)),
+        const old = r.id ? structuredClone(r) : null, sel = el('select', {}, new Option('Rent', 'rent'), new Option('Sale', 'sale'), ...(r.mode === 'both' ? [new Option('Both', 'both')] : [])); sel.value = r.mode; sel.onchange = () => { r.mode = sel.value; touch(); };
+        m.replaceChildren(el('h1', {}, r.id ? 'Edit equipment' : 'Add equipment'), el('div', { className: 'box' }, field(r, 'name', 'Title'),
+          el('div', { className: 'two' }, el('label', {}, 'Rent or Sale', sel), field(r, 'price', 'Price (leave empty for "on request")')), field(r, 'location', 'Location'), field(r, 'description', 'Description (shown after a customer clicks View)', 'area'),
+          single(r, 'cover', 'Cover photo (the only photo on the card)'), el('div', {}, el('h2', {}, 'Real photos'), el('p', { className: 'mute' }, 'Customers see these only after they click View. You can choose several at once, reorder them with the arrows, and delete with ×.'), many(r.photos, x => x, u => u)),
           check(r, 'sold', 'Mark as sold'), check(r, 'visible', 'Show on the website'),
           el('div', { className: 'row' }, btn('Save', async () => {
-            r.name = r.name.trim(); if (!r.name) throw new Error('Enter a name first.'); if (r.name.length > 120) throw new Error('Please use a shorter name.');
-            const { id, ...data } = r; const saved = await write('equipment' + (id ? '?id=eq.' + id : ''), id ? 'PATCH' : 'POST', data);
+            r.name = r.name.trim(); if (!r.name) throw new Error('Enter a title first.'); if (r.name.length > 120) throw new Error('Please use a shorter name.');
+            const { id, ...data } = r, before = [old, fresh]; fresh = []; const saved = await write('equipment' + (id ? '?id=eq.' + id : ''), id ? 'PATCH' : 'POST', data);
             dirty = false; note('Saved. The website is updated.'); await tidy(before, saved); await show('Equipment');
           }, 'y'), btn('Cancel', () => show('Equipment')))));
         scrollTo(0, 0);
       };
       const swap = async (i, d) => {
-        [rows[i], rows[i + d]] = [rows[i + d], rows[i]];
+        let k = i + d; while (rows[k] && (rows[k].mode === 'rent') !== (rows[i].mode === 'rent')) k += d;
+        if (!rows[k]) return;
+        [rows[i], rows[k]] = [rows[k], rows[i]];
         for (let n = 0; n < rows.length; n++) if (rows[n].sort !== n) { await write('equipment?id=eq.' + rows[n].id, 'PATCH', { sort: n }); rows[n].sort = n; }
         await show('Equipment');
       };
-      return [el('h1', {}, 'Equipment'), el('p', {}, btn('Add equipment', () => edit({ name: '', mode: 'sale', price: '', description: '', cover: '', photos: [], sold: false, visible: true, sort: rows.length ? Math.max(...rows.map(r => r.sort)) + 1 : 0 }), 'y')),
-        ...rows.map((r, i) => el('div', { className: 'box' }, el('div', { className: 'row' }, r.cover ? el('img', { className: 'th', src: r.cover, alt: '' }) : el('span', { className: 'th' }),
-          el('div', { className: 'grow' }, el('b', {}, r.name), el('p', { className: 'mute' }, `${{ sale: 'For sale', rent: 'For rent', both: 'For rent or sale' }[r.mode]}${r.sold ? ' · Sold' : ''}${r.visible ? '' : ' · Hidden'} · ${r.photos.length} gallery photo${r.photos.length === 1 ? '' : 's'}`)),
-          arrow('↑', 'Move up', e => run(() => swap(i, -1), e.currentTarget), !i), arrow('↓', 'Move down', e => run(() => swap(i, 1), e.currentTarget), i === rows.length - 1), btn('Edit', () => edit(structuredClone(r))),
-          btn('Delete', async () => { if (!confirm(`Delete ${r.name} and its photos? This cannot be undone.`)) return; await write('equipment?id=eq.' + r.id, 'DELETE'); note('Deleted.'); await tidy(r, null); await show('Equipment'); }, 'r'))))];
+      return [el('h1', {}, 'Equipment'), el('p', {}, btn('Add equipment', () => edit({ name: '', mode: 'sale', price: '', location: '', description: '', cover: '', photos: [], sold: false, visible: true, sort: rows.length ? Math.max(...rows.map(r => r.sort)) + 1 : 0 }), 'y')),
+        ...['rent', 'sale'].flatMap(kind => { const group = rows.filter(r => (r.mode === 'rent') === (kind === 'rent')); return [el('h2', { style: 'margin:24px 0 12px' }, kind === 'rent' ? 'For Rent' : 'For Sale'), ...(group.length ? [] : [el('p', { className: 'mute' }, 'Nothing here yet.')]), ...group.map(r => { const i = rows.indexOf(r), g = group.indexOf(r); return el('div', { className: 'box' }, el('div', { className: 'row' }, r.cover ? el('img', { className: 'th', src: r.cover, alt: '' }) : el('span', { className: 'th' }),
+          el('div', { className: 'grow' }, el('b', {}, r.name), el('p', { className: 'mute' }, `${{ sale: 'For sale', rent: 'For rent', both: 'For rent or sale' }[r.mode]}${r.sold ? ' · Sold' : ''}${r.visible ? '' : ' · Hidden'} · ${r.price || 'Price on request'} · ${r.location || 'No location'} · ${r.photos.length} real photo${r.photos.length === 1 ? '' : 's'}`)),
+          arrow('↑', 'Move up', e => run(() => swap(i, -1), e.currentTarget), !g), arrow('↓', 'Move down', e => run(() => swap(i, 1), e.currentTarget), g === group.length - 1), btn('Edit', () => edit(structuredClone(r))),
+          btn('Delete', async () => { if (!confirm(`Delete ${r.name} and its photos? This cannot be undone.`)) return; await write('equipment?id=eq.' + r.id, 'DELETE'); note('Deleted.'); await tidy(r, null); await show('Equipment'); }, 'r'))); })]; })];
     },
     async 'Page content'() {
       const d = structuredClone(settings), h = d.hero, list = el('div');
@@ -160,6 +168,7 @@
   let turn = 0;
   async function show(name) {
     if (dirty && !confirm('Leave without saving your changes?')) return;
+    const unused = fresh; fresh = []; if (unused.length) run(() => tidy(unused, null));
     dirty = false; const mine = ++turn; m.replaceChildren(el('p', {}, 'Loading…'));
     $('#tabs').replaceChildren(...Object.keys(tabs).map(t => { const b = el('button', { type: 'button', textContent: t, onclick: () => show(t) }); b.setAttribute('aria-current', t === name); return b; }));
     try { const out = await tabs[name](); if (mine === turn) { m.replaceChildren(...out); scrollTo(0, 0); } }
@@ -175,7 +184,7 @@
     try {
       for (const i of doc.querySelectorAll('.sl')) slides.push({ url: await grab(i), alt: i.alt });
       for (const s of doc.querySelectorAll('.sv')) { const i = s.querySelector('img'); services.push({ title: t(s, 'h3'), text: t(s, '.in p'), url: await grab(s.querySelector('video') || i), alt: i?.alt || '', sold: !!s.querySelector('.sold') }); }
-      for (const c of doc.querySelectorAll('#equipment .card')) { const i = c.querySelector('.shot'); if (i) gear.push({ name: t(c, 'h3'), mode: /for sale/i.test(t(c, '.p')) ? 'sale' : 'rent', cover: await grab(i), sort: gear.length }); }
+      for (const c of doc.querySelectorAll('#equipment .card')) { const i = c.querySelector('.shot'); if (i) gear.push({ name: t(c, 'h3'), mode: c.closest('#sale') ? 'sale' : 'rent', cover: await grab(i), sort: gear.length }); }
       const had = await rest('equipment?select=id&limit=1');
       if (!had.length) { await write('equipment', 'POST', gear); added = true; } else await tidy(gear, null);
       const data = { contact: { phone: '+234 000 000 0000', wa: '', email: 'info@yourcompany.com', addr: 'Port Harcourt, Nigeria', instagram: 'https://www.instagram.com/', tiktok: 'https://www.tiktok.com/' }, hero: { small: t(copy, 'small'), title: t(copy, 'h1'), text: t(copy, 'p'), slides }, services };
@@ -201,6 +210,7 @@
   }
   $('#out').onclick = () => run(async () => {
     if (dirty && !confirm('Log out without saving your changes?')) return;
+    const unused = fresh; fresh = []; if (unused.length) await tidy(unused, null);
     dirty = false; try { await call('/auth/v1/logout?scope=local', 'POST'); } catch (e) {} keep(null); settings = null; turn++; login();
   });
   addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
